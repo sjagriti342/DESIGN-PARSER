@@ -1,0 +1,216 @@
+[
+  {
+    "id": "UC-01",
+    "title": "Successful Inbound RFQ Bundle Parsing & ERP Quote Generation",
+    "actor": "Machine Shop Estimator (Toimitusjohtaja / Sales Engineer)",
+    "category": "happy_path",
+    "preconditions": [
+      "Tenant context is active and valid with sufficient monthly quota remaining",
+      "Incoming RFQ payload contains valid drawing references, materials, and quantities"
+    ],
+    "steps": [
+      "1. Submit valid RFQ JSON payload via API endpoint POST /api/v1/rfq or CLI tool.",
+      "2. Engine validates tenant isolation parameters and verifies token rate limits.",
+      "3. System executes precise cost calculation model based on material thickness and multiplier rates.",
+      "4. System increments tenant monthly usage counter and dispatches pre-filled quote draft to ERP sync queue.",
+      "5. System returns structured JSON response containing quote ID, calculated cost, and execution duration."
+    ],
+    "expected_outcome": "An exact quote is calculated in under 200ms, tenant quota is safely incremented, and an audit-ready JSON payload is returned.",
+    "acceptance_criteria": [
+      "HTTP 200 OK or CLI exit status 0 returned",
+      "Calculated cost matches formula: quantity * thickness * material_multiplier * 1.15",
+      "Structured JSON log emitted with correlation_id and tenant_id"
+    ],
+    "priority": "P0",
+    "non_functional_constraints": [
+      "Latency < 200ms",
+      "Structured audit log emitted",
+      "Zero memory leaks"
+    ]
+  },
+  {
+    "id": "UC-02",
+    "title": "Boundary Validation for Extreme Thickness and Zero Quantities",
+    "actor": "API Integrator / External Subcontractor",
+    "category": "edge_case",
+    "preconditions": [
+      "Tenant context is authenticated",
+      "Incoming payload contains boundary or invalid numeric values (e.g. thickness 0mm or 500mm)"
+    ],
+    "steps": [
+      "1. Submit RFQ payload with thickness = 0.0 or thickness = 250.0mm.",
+      "2. Engine input parser inspects numeric boundaries (0 to 200mm allowable).",
+      "3. Pydantic-style validation guard catches out-of-bounds parameter instantly.",
+      "4. System aborts processing before calculation or ERP dispatch."
+    ],
+    "expected_outcome": "Request is gracefully rejected with ValidationError explaining allowable numerical bounds.",
+    "acceptance_criteria": [
+      "HTTP 400 Bad Request or CLI exit status 1 returned",
+      "Error response clearly states boundary violation without exposing internal stack traces",
+      "Warning log recorded with correlation ID"
+    ],
+    "priority": "P1",
+    "non_functional_constraints": [
+      "Fail-safe input rejection",
+      "No internal stack trace exposure"
+    ]
+  },
+  {
+    "id": "UC-03",
+    "title": "Graceful Handling of Malformed JSON and Unsupported Materials",
+    "actor": "API Integrator / Automated Webhook Service",
+    "category": "error_handling",
+    "preconditions": [
+      "HTTP server is running and reachable",
+      "Client sends malformed JSON or unsupported material string (e.g. 'unobtanium')"
+    ],
+    "steps": [
+      "1. Client transmits HTTP POST with corrupted JSON syntax or unsupported material type.",
+      "2. Web handler catches json.JSONDecodeError or engine catches material ValidationError.",
+      "3. System prevents unhandled exceptions from crashing the server worker process.",
+      "4. System formats a standardized JSON error envelope containing error type and descriptive message."
+    ],
+    "expected_outcome": "Server remains fully operational and responds with HTTP 400 containing clear error classification.",
+    "acceptance_criteria": [
+      "HTTP 400 Bad Request returned for malformed JSON",
+      "Error payload contains 'status': 'error', 'error_type', and 'message'",
+      "Server process remains alive and healthy for subsequent requests"
+    ],
+    "priority": "P1",
+    "non_functional_constraints": [
+      "High availability resilience",
+      "Zero server downtime on malformed input"
+    ]
+  },
+  {
+    "id": "UC-04",
+    "title": "Tenant Isolation Enforcement & Anti-IDOR Security Validation",
+    "actor": "Security Auditor / Malicious Tenant",
+    "category": "security",
+    "preconditions": [
+      "Tenant ID parameter contains illegal characters, path traversal strings, or SQL injection vectors"
+    ],
+    "steps": [
+      "1. Submit API request or CLI command with malicious tenant ID (e.g. '../../etc/passwd' or 'tenant;drop table users;').",
+      "2. TenantContext.validate_tenant() executes alphanumeric strictness checks.",
+      "3. System intercepts cross-tenant access attempt before database query or file read.",
+      "4. System rejects request with TenantIsolationError and logs security incident."
+    ],
+    "expected_outcome": "Request is blocked immediately with TenantIsolationError, protecting multi-tenant data boundary.",
+    "acceptance_criteria": [
+      "Tenant ID must satisfy isalnum() check",
+      "HTTP 400 Bad Request or exit status 1 returned",
+      "Security audit log records potential intrusion attempt with correlation ID"
+    ],
+    "priority": "P0",
+    "non_functional_constraints": [
+      "Strict tenant isolation via RLS principles",
+      "OWASP Top 10 compliance against injection & IDOR"
+    ]
+  },
+  {
+    "id": "UC-05",
+    "title": "Rate Limiting and Token Bucket Quota Enforcement",
+    "actor": "High-Volume Automated Bot / Rapid Client",
+    "category": "performance",
+    "preconditions": [
+      "Rate limiter capacity is configured (e.g. 20 tokens, refill rate 2.0/sec)",
+      "Tenant monthly quota limit is reached or rapid burst requests are sent"
+    ],
+    "steps": [
+      "1. Client executes rapid sequence of concurrent RFQ processing requests exceeding token capacity.",
+      "2. RateLimiter.acquire() checks elapsed time and available token balance.",
+      "3. When tokens or monthly quota are exhausted, engine raises RateLimitError.",
+      "4. System rejects request with HTTP 400 / RateLimitError and logs warning."
+    ],
+    "expected_outcome": "Excessive requests are throttled instantly, preventing denial-of-service (DoS) and cost runaway on AI inference.",
+    "acceptance_criteria": [
+      "Rate limit triggers within 1-2 excess requests",
+      "Error message clearly indicates rate limit or quota exhaustion",
+      "System recovers automatically once refill interval elapses"
+    ],
+    "priority": "P1",
+    "non_functional_constraints": [
+      "Token bucket rate safety",
+      "Protected compute resources under high load"
+    ]
+  },
+  {
+    "id": "UC-06",
+    "title": "Accessible CLI and JSON Output Formatting for Screen Readers & CI Pipelines",
+    "actor": "DevOps Engineer / Screen Reader User",
+    "category": "accessibility",
+    "preconditions": [
+      "CLI execution requires structured machine-readable output or human-readable text"
+    ],
+    "steps": [
+      "1. Execute CLI with `--json` flag or standard text display mode.",
+      "2. Verify all outputs use clear, descriptive plain-text or valid JSON without relying strictly on color formatting.",
+      "3. Verify error messages are printed to stderr while success outputs print to stdout."
+    ],
+    "expected_outcome": "Outputs are fully accessible to automated parsers, CI/CD runners, and assistive technologies.",
+    "acceptance_criteria": [
+      "Valid JSON structure emitted when `--json` flag is provided",
+      "Errors directed to stderr with clear text descriptions",
+      "No reliance on color codes for critical status communication"
+    ],
+    "priority": "P2",
+    "non_functional_constraints": [
+      "WCAG / CLI accessibility compliance",
+      "Clean stdout/stderr separation"
+    ]
+  },
+  {
+    "id": "UC-07",
+    "title": "GDPR / CCPA Data Subject Access Request (DSAR) & Right-to-Be-Forgotten Purge",
+    "actor": "Data Protection Officer (DPO) / Tenant Admin",
+    "category": "compliance",
+    "preconditions": [
+      "Tenant requests complete export or permanent deletion of all stored RFQ logs and quote history under GDPR Article 17"
+    ],
+    "steps": [
+      "1. DPO initiates tenant data export or purge command referencing `tenant_id`.",
+      "2. System queries all tenant-scoped records using strictly validated tenant isolation filters.",
+      "3. System generates cryptographically verified export archive or securely purges tenant records from storage.",
+      "4. System emits immutable compliance audit log recording the DSAR fulfillment timestamp."
+    ],
+    "expected_outcome": "All tenant data is exported or purged completely without leaking cross-tenant information, satisfying GDPR mandates.",
+    "acceptance_criteria": [
+      "Zero data leakage across tenant boundaries during export",
+      "Complete purging of tenant identifiers and quote history upon deletion request",
+      "Audit log generated for regulatory compliance verification"
+    ],
+    "priority": "P0",
+    "non_functional_constraints": [
+      "EU GDPR & CCPA compliance",
+      "Cryptographic audit trail"
+    ]
+  },
+  {
+    "id": "UC-08",
+    "title": "Commercial Operations Health Check & Usage Metering Telemetry",
+    "actor": "SaaS Platform Operations / Azure Application Insights",
+    "category": "commercial_ops",
+    "preconditions": [
+      "HTTP server is running and healthy",
+      "Operations monitoring agent polls health endpoint"
+    ],
+    "steps": [
+      "1. Send HTTP GET request to `/health` endpoint.",
+      "2. System inspects internal service dependencies and regional configuration (North Europe Azure).",
+      "3. System returns structured JSON health status with service name, region, and compliance readiness.",
+      "4. Structured telemetry logs record request latency and tenant usage metrics."
+    ],
+    "expected_outcome": "Health check returns HTTP 200 OK with detailed service metadata and zero downtime indicators.",
+    "acceptance_criteria": [
+      "HTTP 200 OK returned on `/health`",
+      "Response includes service name, region ('northeurope'), and compliance status",
+      "Structured JSON logging records operational telemetry"
+    ],
+    "priority": "P0",
+    "non_functional_constraints": [
+      "Latency < 50ms for health checks",
+      "Commercial Azure enterprise telemetry readiness"
+    ]
+  }
+]

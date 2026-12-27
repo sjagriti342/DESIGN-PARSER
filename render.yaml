@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: tarjouskone-saas
+    env: docker
+    region: frankfurt
+    plan: starter
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: LOG_LEVEL
+        value: INFO
