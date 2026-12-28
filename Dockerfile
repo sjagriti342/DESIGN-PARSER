@@ -10,8 +10,9 @@ COPY --chown=saasuser:saasgroup . /app
 USER saasuser
 
 ENV PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
     PORT=10000
 
 EXPOSE 10000
 
-CMD ["python3", "focus_on_solving_high/web.py"]
+CMD ["python3", "-m", "focus_on_solving_high.web"]
